@@ -7,14 +7,16 @@ import path from "node:path";
 const DEFAULT_BASE_URL =
   "https://beckett-unaffiliated-unallegorically.ngrok-free.dev";
 
-const ARTIFACT_API_BASE_URL =
-  process.env.ARTIFACT_API_BASE_URL?.trim() || DEFAULT_BASE_URL;
+const ARTIFACT_API_BASE_URL = DEFAULT_BASE_URL;
 
 const ARTIFACTS_DIR = path.join(process.cwd(), "public", "artifacts");
 
 type ArtifactGenerationPayload = {
   text?: string;
   imageBase64?: string;
+  objFile?: string; // base64 encoded OBJ file
+  filename?: string;
+  prompt?: string;
   seed?: number;
   octree_resolution?: number;
   num_inference_steps?: number;
@@ -59,12 +61,39 @@ const ensureUniqueFilename = async (baseDir: string, filename: string) => {
 export async function POST(request: NextRequest) {
   try {
     const body = (await request.json()) as ArtifactGenerationPayload;
+    
+    // Handle case where client sends pre-generated OBJ file
+    if (body.objFile) {
+      await mkdir(ARTIFACTS_DIR, { recursive: true });
+      const baseName = body.filename
+        ? path.basename(body.filename, path.extname(body.filename))
+        : `artifact_${Date.now()}`;
+      const candidate = `${baseName.replace(/[^a-zA-Z0-9_\-]/g, "_")}.obj`;
+      const uniqueFilename = await ensureUniqueFilename(ARTIFACTS_DIR, candidate);
+      const destinationPath = path.join(ARTIFACTS_DIR, uniqueFilename);
+      
+      // Decode base64 and save to file
+      const buffer = Buffer.from(body.objFile, 'base64');
+      await writeFile(destinationPath, buffer);
+      
+      const assetPath = `/artifacts/${uniqueFilename}`;
+      
+      return NextResponse.json({
+        success: true,
+        message: "Artifact saved successfully.",
+        filename: uniqueFilename,
+        assetPath,
+        prompt: body.prompt || body.text,
+        type: "obj",
+      });
+    }
+    
     const prompt = body.text?.trim();
     const imageBase64 = body.imageBase64?.trim();
 
     if (!prompt && !imageBase64) {
       return NextResponse.json(
-        { success: false, message: "Provide either text or imageBase64." },
+        { success: false, message: "Provide either text, imageBase64, or objFile." },
         { status: 400 }
       );
     }
@@ -85,11 +114,12 @@ export async function POST(request: NextRequest) {
     }
 
     const remoteResponse = await fetch(
-      `${ARTIFACT_API_BASE_URL.replace(/\/$/, "")}/generate`,
+      `${ARTIFACT_API_BASE_URL.replace(/\/$/, "")}/generatev2`,
       {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          "ngrok-skip-browser-warning": "true",
         },
         body: JSON.stringify(payload),
       }

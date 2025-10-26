@@ -1,7 +1,7 @@
 "use server";
 
 import { NextRequest, NextResponse } from "next/server";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, writeFile, stat } from "node:fs/promises";
 import path from "node:path";
 
 const DEFAULT_BASE_URL =
@@ -11,6 +11,23 @@ const SCENE_API_BASE_URL =
   process.env.SCENE_API_BASE_URL?.trim() || DEFAULT_BASE_URL;
 
 const SCENES_DIR = path.join(process.cwd(), "public", "scenes");
+
+const ensureUniqueFilename = async (baseDir: string, filename: string) => {
+  let candidate = filename;
+  const ext = path.extname(filename);
+  const name = path.basename(filename, ext);
+  let counter = 1;
+
+  while (true) {
+    try {
+      await stat(path.join(baseDir, candidate));
+      candidate = `${name}_${counter}${ext}`;
+      counter += 1;
+    } catch {
+      return candidate;
+    }
+  }
+};
 
 type RemoteSceneResponse = {
   success: boolean;
@@ -85,10 +102,17 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const filename =
+    const rawFilename =
       remoteData.filename ||
       remoteData.url?.split("/").pop() ||
       `scene_${Date.now()}.glb`;
+    const ext = path.extname(rawFilename) || ".glb";
+    const baseName = path
+      .basename(rawFilename, ext)
+      .replace(/[^a-zA-Z0-9_\-]/g, "_")
+      .replace(/^_+$/, "");
+    const safeBase = baseName.length > 0 ? baseName : `scene_${Date.now()}`;
+    const candidateFilename = `${safeBase}${ext}`;
     const remoteUrl = remoteData.url
       ? new URL(
           remoteData.url,
@@ -121,17 +145,21 @@ export async function POST(request: NextRequest) {
     const arrayBuffer = await glbResponse.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
 
-    const destinationPath = path.join(SCENES_DIR, filename);
     await mkdir(SCENES_DIR, { recursive: true });
+    const uniqueFilename = await ensureUniqueFilename(
+      SCENES_DIR,
+      candidateFilename
+    );
+    const destinationPath = path.join(SCENES_DIR, uniqueFilename);
     await writeFile(destinationPath, buffer);
 
-    const assetPath = `/scenes/${filename}`;
+    const assetPath = `/scenes/${uniqueFilename}`;
 
     return NextResponse.json({
       success: true,
       message: remoteData.message ?? "Scene generated successfully.",
       sceneId: remoteData.scene_id,
-      filename,
+      filename: uniqueFilename,
       assetPath,
       prompt: remoteData.prompt ?? prompt,
       resolution: remoteData.resolution ?? resolution,

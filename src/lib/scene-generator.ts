@@ -28,7 +28,9 @@ export async function generateSceneFromText({
 }): Promise<SceneGenerationResult> {
   const response = await fetch("/api/scene/text", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+    },
     body: JSON.stringify({
       prompt,
       resolution,
