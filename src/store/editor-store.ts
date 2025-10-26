@@ -63,7 +63,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   addBlueprint: (blueprint) => {
     const entry: ArtifactBlueprint = {
       ...blueprint,
-      id: crypto.randomUUID(),
+      id: new Date().getTime().toString(),
     };
     set((state) => ({
       blueprints: [...state.blueprints, entry],
@@ -88,7 +88,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           : ([...defaultPrimitiveScale] as Vector3Tuple));
 
     const placement: PlacedArtifact = {
-      id: crypto.randomUUID(),
+      id: new Date().getTime().toString(),
       blueprintId,
       position,
       scale: placementScale,
@@ -134,7 +134,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       return existing;
     }
     const entry: ArtifactBlueprint = {
-      id: crypto.randomUUID(),
+      id: new Date().getTime().toString(),
       name,
       shape: "cube",
       color: "#94a3b8",
